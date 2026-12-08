@@ -30,7 +30,7 @@
     "347-previous-justificante-required": "Las declaraciones complementarias y sustitutivas necesitan el justificante de la declaración anterior: 13 dígitos que empiezan por 347.",
     "347-remove-all": "Quitar todos",
     "347-return": "Volver",
-    "347-search-help": "Separe varios términos con espacios. Use % para indicar comienza por (texto%) o termina por (%texto).",
+    "347-search-help": "Separe varios términos con espacios. Use % para indicar que empieza por (texto%) o termina por (%texto).",
     "347-select-recipients": "Destinatarios del modelo 347",
     "347-selected": "Seleccionados",
     "347-send-email": "Enviar Email",
