@@ -222,6 +222,39 @@ class Modelo347
     }
 
     /**
+     * Calcula los importes de un único cliente a partir de su CIF/NIF, con el mismo origen y los mismos
+     * filtros que loadCustomersData(). Suma siempre todas las fichas con ese CIF/NIF, sea cual sea la
+     * agrupación, y no descarta la fila si no alcanza el importe mínimo: lo decide quien la usa. No
+     * modifica customersData ni customersTotals.
+     *
+     * @param string $cifnif CIF/NIF del cliente.
+     *
+     * @return array fila con las mismas claves que las de customersData, o vacío si no se indica el CIF/NIF o no hay operaciones.
+     */
+    public function getCustomerByCifnif(string $cifnif): array
+    {
+        $cifnif = trim($cifnif);
+        if ('' === $cifnif) {
+            return [];
+        }
+
+        $rows = $this->examine === self::EXAMINE_INVOICES ?
+            $this->getCustomersDataInvoices($cifnif) :
+            $this->getCustomersDataAccounting($cifnif);
+        if (empty($rows)) {
+            return [];
+        }
+
+        $totals = $this->sumTotals($rows, 'cliente');
+        $customer = reset($rows);
+        $customer['cifnif'] = $cifnif;
+        foreach (['t1', 't2', 't3', 't4', 'total'] as $field) {
+            $customer[$field] = $totals[$field];
+        }
+        return $customer;
+    }
+
+    /**
      * Carga los clientes que alcanzan el importe mínimo y calcula sus totales.
      */
     public function loadCustomersData(): void
@@ -293,12 +326,13 @@ class Modelo347
      * para las fechas del ejercicio. Excluye los asientos especiales (apertura, cierre, regularización)
      * y los de las facturas que el cálculo por facturas tampoco cuenta (ver getExcludedEntriesSql()).
      *
-     * @param Cuenta $cuenta cuenta especial de clientes o proveedores.
-     * @param string $column 'debe' o 'haber'.
+     * @param Cuenta   $cuenta      cuenta especial de clientes o proveedores.
+     * @param string   $column      'debe' o 'haber'.
+     * @param string[] $subaccounts códigos de las subcuentas a consultar; vacío para todas las de la cuenta.
      *
      * @return array
      */
-    protected function getAccountingInfo(Cuenta $cuenta, string $column): array
+    protected function getAccountingInfo(Cuenta $cuenta, string $column, array $subaccounts = []): array
     {
         $ejercicio = Ejercicios::get($this->codejercicio);
 
@@ -306,8 +340,13 @@ class Modelo347
             "to_char(fecha,'FMMM')" :
             "DATE_FORMAT(fecha, '%m')";
 
+        $subaccountFilter = empty($subaccounts) ?
+            '' :
+            ' and p.codsubcuenta IN (' . implode(',', array_map([$this->dataBase, 'var2str'], $subaccounts)) . ')';
+
         $sql = "select idsubcuenta, codsubcuenta, " . $month . " as mes, sum(" . $column . ") as total from partidas p, asientos a"
             . " where idsubcuenta IN (select idsubcuenta from subcuentas where idcuenta = " . $this->dataBase->var2str($cuenta->idcuenta) . ")"
+            . $subaccountFilter
             . " and p.idasiento = a.idasiento"
             . " and a.operacion is null"
             . " and fecha >= " . $this->dataBase->var2str($ejercicio->fechainicio)
@@ -343,12 +382,19 @@ class Modelo347
     /**
      * Obtiene los importes de los clientes a partir de la contabilidad (debe de sus subcuentas).
      *
+     * @param string $cifnif CIF/NIF del único cliente a calcular; vacío para todos.
+     *
      * @return array
      */
-    protected function getCustomersDataAccounting(): array
+    protected function getCustomersDataAccounting(string $cifnif = ''): array
     {
         $items = [];
         $fiscalNumbers = [];
+
+        $subaccounts = '' === $cifnif ? [] : $this->getCustomerSubaccounts($cifnif);
+        if ('' !== $cifnif && empty($subaccounts)) {
+            return [];
+        }
 
         // buscamos las cuentas especiales de clientes de este ejercicio
         $cuentaModel = new Cuenta();
@@ -358,12 +404,17 @@ class Modelo347
         ];
         foreach ($cuentaModel->all($where, [], 0, 0) as $cuenta) {
             // buscamos las partidas de las subcuentas de esta cuenta
-            foreach ($this->getAccountingInfo($cuenta, 'debe') as $row) {
+            foreach ($this->getAccountingInfo($cuenta, 'debe', $subaccounts) as $row) {
                 // buscamos el cliente de la subcuenta
                 $cliente = new Cliente();
                 $where = [Where::eq('codsubcuenta', $row['codsubcuenta'])];
                 if (false === $cliente->loadWhere($where)) {
                     // no se ha encontrado el cliente, saltamos
+                    continue;
+                }
+
+                // una subcuenta compartida solo cuenta para el primer cliente que la tiene
+                if ('' !== $cifnif && $cliente->cifnif !== $cifnif) {
                     continue;
                 }
 
@@ -405,13 +456,15 @@ class Modelo347
     /**
      * Obtiene los importes de los clientes a partir de las facturas de venta.
      *
+     * @param string $cifnif CIF/NIF del único cliente a calcular; vacío para todos.
+     *
      * @return array
      */
-    protected function getCustomersDataInvoices(): array
+    protected function getCustomersDataInvoices(string $cifnif = ''): array
     {
         $fiscalNumbers = [];
         $items = [];
-        $sql = $this->getInvoiceSql('facturascli', 'codcliente');
+        $sql = $this->getInvoiceSql('facturascli', 'codcliente', $cifnif);
         foreach ($this->dataBase->select($sql) as $row) {
             $codcliente = $this->getCodeForTotal($fiscalNumbers, $row['codcliente'], $row['cifnif']);
             if (isset($items[$codcliente])) {
@@ -451,6 +504,22 @@ class Modelo347
     }
 
     /**
+     * Devuelve los códigos de subcuenta de las fichas de cliente con un CIF/NIF.
+     *
+     * @param string $cifnif CIF/NIF del cliente.
+     *
+     * @return string[]
+     */
+    protected function getCustomerSubaccounts(string $cifnif): array
+    {
+        $subaccounts = [];
+        foreach (Cliente::all([Where::eq('cifnif', $cifnif)], [], 0, 0) as $cliente) {
+            $subaccounts[] = $cliente->codsubcuenta;
+        }
+        return array_unique(array_filter($subaccounts));
+    }
+
+    /**
      * Devuelve la condición que quita del cálculo por contabilidad los asientos de las facturas que
      * el cálculo por facturas no cuenta: las excluidas del 347, las de series sin IVA y, si se
      * excluye el IRPF, las que llevan retención. Así los dos orígenes aplican los mismos filtros.
@@ -478,10 +547,11 @@ class Modelo347
      *
      * @param string $tableName tabla de facturas (facturascli o facturasprov).
      * @param string $codeField campo del tercero (codcliente o codproveedor).
+     * @param string $cifnif    CIF/NIF del único tercero a calcular; vacío para todos.
      *
      * @return string
      */
-    protected function getInvoiceSql(string $tableName, string $codeField): string
+    protected function getInvoiceSql(string $tableName, string $codeField, string $cifnif = ''): string
     {
         $sql = 'SELECT ' . $codeField . ', cifnif, EXTRACT(MONTH FROM fecha) as mes, sum(total + COALESCE(totalirpf, 0) - COALESCE(totalsuplidos, 0)) as total'
             . ' FROM ' . $tableName
@@ -490,6 +560,10 @@ class Modelo347
 
         if ($this->excludeIrpf) {
             $sql .= ' AND ' . $tableName . '.irpf = 0';
+        }
+
+        if ('' !== $cifnif) {
+            $sql .= ' AND ' . $tableName . '.cifnif = ' . $this->dataBase->var2str($cifnif);
         }
 
         $sql .= ' GROUP BY 1, 2, 3 ORDER BY 1;';

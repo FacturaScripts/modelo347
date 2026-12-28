@@ -34,3 +34,4 @@ en el mismo trabajo que cambia el código.
 - [`0005-api-informativa.md`](Decisiones/0005-api-informativa.md): por qué la API solo lee y devuelve `resultado` nulo.
 - [`0006-un-evento-por-destinatario.md`](Decisiones/0006-un-evento-por-destinatario.md): por qué un evento por tercero y un único worker.
 - [`0007-escalonar-el-envio.md`](Decisiones/0007-escalonar-el-envio.md): por qué los emails se escalonan con `SEND_INTERVAL` y `MIN_GAP_MS`.
+- [`0008-un-solo-cliente-por-cif.md`](Decisiones/0008-un-solo-cliente-por-cif.md): por qué se puede calcular un solo cliente y se busca por CIF/NIF.

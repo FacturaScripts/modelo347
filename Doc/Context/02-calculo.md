@@ -11,6 +11,7 @@ Constructor: `new Modelo347($codejercicio, $amount, $examine, $grouping, $exclud
   - `invoices` (facturas): consulta SQL sobre `facturascli` / `facturasprov` filtrada por `codejercicio`. El ejercicio ya identifica a la empresa. Excluye las facturas con `excluir347` y las series sin IVA (`series.siniva`). Importe: `total + totalirpf - totalsuplidos`. Con `excluir_irpf` descarta además las facturas con `irpf` distinto de 0.
   - `accounting` (contabilidad): suma el debe (clientes, cuenta especial `CLIENT`) o el haber (proveedores, `PROVEE` y `ACREED`) de las subcuentas del ejercicio, agrupado por mes. Se ignoran los asientos con `operacion` (apertura, cierre, regularización). El tercero se busca por `codsubcuenta`; si no existe, se salta. Para que los dos orígenes den lo mismo, `getExcludedEntriesSql()` quita además los asientos (`idasiento`) de las facturas de venta y compra del ejercicio que el cálculo por facturas tampoco cuenta: las marcadas con `excluir347`, las de series sin IVA y, con `excluir_irpf`, las que llevan retención. Los asientos que no vienen de una factura (cobros, pagos, asientos manuales) no se filtran.
 - **Agrupación** (`grouping`): `customer-supplier` (una fila por código) o `cifnif`. Con `cifnif`, los terceros con el mismo CIF/NIF se acumulan en la fila del primero encontrado (`getCodeForTotal()`).
+- **Un solo cliente** (`getCustomerByCifnif()`): devuelve la fila de un cliente por su CIF/NIF, con el mismo origen y los mismos filtros, sin calcular el resto. Suma todas las fichas con ese CIF/NIF aunque la agrupación sea por código y no aplica el importe mínimo. Ver [0008](Decisiones/0008-un-solo-cliente-por-cif.md).
 - **Trimestre**: `groupTotals()` asigna el mes al trimestre y suma al total.
 - **Avisos** (`checkData()`): empresa sin administrador o sin teléfono, declaración sin datos y terceros sin provincia o país. Devuelve claves de traducción con contexto; la pantalla las pasa al log y la API las traduce al español.
 - La dirección sale de `getDefaultAddress()` del tercero.
@@ -28,6 +29,7 @@ Constructor: `new Modelo347($codejercicio, $amount, $examine, $grouping, $exclud
 
 - Prueba facturas y contabilidad, con y sin agrupar por CIF/NIF, en MySQL y PostgreSQL.
 - Si añades un filtro, decide si aplica también al origen contable.
+- `getCustomerByCifnif()` usa las mismas consultas que el cálculo general, con el CIF/NIF como filtro añadido: un filtro nuevo va en esas consultas, no en el método.
 - Las filas son arrays con claves distintas para clientes (`cliente`) y proveedores (`proveedor`).
 
 ## Campo excluir347

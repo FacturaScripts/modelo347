@@ -25,6 +25,7 @@ use FacturaScripts\Core\Tools;
 use FacturaScripts\Core\Validator;
 use FacturaScripts\Core\Where;
 use FacturaScripts\Core\WorkQueue;
+use FacturaScripts\Dinamic\Lib\Email\MailNotifier;
 use FacturaScripts\Dinamic\Model\Cliente;
 use FacturaScripts\Dinamic\Model\Contacto;
 use FacturaScripts\Dinamic\Model\Ejercicio;
@@ -171,6 +172,45 @@ class Modelo347Email
         }
 
         return true;
+    }
+
+    /**
+     * Compone el asunto y el cuerpo de la carta de un tercero con la notificación por email de su tipo,
+     * para que el email y cualquier otra salida muestren el mismo texto. Los importes se formatean como
+     * moneda antes de sustituir las etiquetas {amount}, {t1}..{t4} y {total}. No comprueba si la
+     * notificación está activada: eso solo afecta al envío (isNotificationEnabled()).
+     *
+     * @param array  $params name, cifnif, email, t1-t4, total, amount y year.
+     * @param string $type 'customers' o 'suppliers'.
+     * @return array ['subject' => string, 'body' => string], o vacío si la notificación no existe.
+     */
+    public static function letter(array $params, string $type): array
+    {
+        $notification = new EmailNotification();
+        if (false === $notification->load(self::notificationName($type))) {
+            return [];
+        }
+
+        $year = (string)($params['year'] ?? '');
+        $values = [
+            'amount' => Tools::money((float)($params['amount'] ?? 0)),
+            'cifnif' => $params['cifnif'] ?? '',
+            'email' => $params['email'] ?? '',
+            'name' => $params['name'] ?? '',
+            't1' => Tools::money((float)($params['t1'] ?? 0)),
+            't2' => Tools::money((float)($params['t2'] ?? 0)),
+            't3' => Tools::money((float)($params['t3'] ?? 0)),
+            't4' => Tools::money((float)($params['t4'] ?? 0)),
+            'total' => Tools::money((float)($params['total'] ?? 0)),
+            'year' => $year,
+            // plazo de disconformidad: 20 de febrero del año siguiente al declarado
+            'deadline' => is_numeric($year) ? Tools::date(((int)$year + 1) . '-02-20') : '',
+        ];
+
+        return [
+            'subject' => MailNotifier::getText((string)$notification->subject, $values),
+            'body' => MailNotifier::getText((string)$notification->body, $values),
+        ];
     }
 
     /**
