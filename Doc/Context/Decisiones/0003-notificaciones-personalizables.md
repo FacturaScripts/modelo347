@@ -15,4 +15,4 @@ La carta se componía con bloques fijos en dos workers, uno para clientes y otro
 ## Consecuencias
 
 - Si la notificación no existe o está desactivada no se envía nada (un único aviso en el log).
-- Una etiqueta nueva debe añadirse en el worker y en el texto por defecto de las traducciones.
+- Una etiqueta nueva debe añadirse en `Lib/Modelo347Email::letter()` y en el texto por defecto de las traducciones.

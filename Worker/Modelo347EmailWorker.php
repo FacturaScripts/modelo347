@@ -24,11 +24,9 @@ use FacturaScripts\Core\Template\WorkerClass;
 use FacturaScripts\Core\Tools;
 use FacturaScripts\Core\Validator;
 use FacturaScripts\Core\WorkQueue;
-use FacturaScripts\Dinamic\Lib\Email\MailNotifier;
 use FacturaScripts\Dinamic\Lib\Email\NewMail;
 use FacturaScripts\Dinamic\Lib\Modelo347Email;
 use FacturaScripts\Dinamic\Model\Ejercicio;
-use FacturaScripts\Dinamic\Model\EmailNotification;
 use FacturaScripts\Dinamic\Model\Empresa;
 
 /**
@@ -117,8 +115,8 @@ class Modelo347EmailWorker extends WorkerClass
     }
 
     /**
-     * Envía el email del Modelo 347 a un destinatario con la notificación por email del tipo. Los
-     * importes se formatean como moneda antes de sustituir las etiquetas {amount}, {t1}..{t4} y {total}.
+     * Envía el email del Modelo 347 a un destinatario, con el asunto y el cuerpo que compone
+     * Lib/Modelo347Email::letter() a partir de la notificación por email del tipo.
      *
      * @param array  $params email, name, cifnif, t1-t4, total, amount, year e idempresa.
      * @param string $type 'customers' o 'suppliers'.
@@ -135,36 +133,15 @@ class Modelo347EmailWorker extends WorkerClass
             return false;
         }
 
-        // la notificación guarda el asunto y el cuerpo que puede personalizar el usuario
-        $notification = new EmailNotification();
-        if (false === $notification->load(Modelo347Email::notificationName($type))) {
-            Tools::log()->warning('email-notification-not-exists', ['%name%' => Modelo347Email::notificationName($type)]);
-            return false;
-        }
-        if (false === (bool)$notification->enabled) {
-            Tools::log()->warning('email-notification-disabled', ['%name%' => Modelo347Email::notificationName($type)]);
+        if (false === Modelo347Email::isNotificationEnabled($type)) {
             return false;
         }
 
-        $year = (string)($params['year'] ?? '');
-        $values = [
-            'amount' => Tools::money((float)($params['amount'] ?? 0)),
-            'cifnif' => $params['cifnif'] ?? '',
-            'email' => $email,
-            'name' => $params['name'] ?? '',
-            't1' => Tools::money((float)($params['t1'] ?? 0)),
-            't2' => Tools::money((float)($params['t2'] ?? 0)),
-            't3' => Tools::money((float)($params['t3'] ?? 0)),
-            't4' => Tools::money((float)($params['t4'] ?? 0)),
-            'total' => Tools::money((float)($params['total'] ?? 0)),
-            'year' => $year,
-            // plazo de disconformidad: 20 de febrero del año siguiente al declarado
-            'deadline' => is_numeric($year) ? Tools::date(((int)$year + 1) . '-02-20') : '',
-        ];
-
-        $mail = NewMail::create()->to($email, $values['name']);
-        $mail->title = MailNotifier::getText((string)$notification->subject, $values);
-        $mail->text = MailNotifier::getText((string)$notification->body, $values);
+        $name = $params['name'] ?? '';
+        $letter = Modelo347Email::letter($params, $type);
+        $mail = NewMail::create()->to($email, $name);
+        $mail->title = $letter['subject'];
+        $mail->text = $letter['body'];
 
         // el remitente es la empresa del ejercicio, no la predeterminada
         $company = new Empresa();
@@ -183,7 +160,7 @@ class Modelo347EmailWorker extends WorkerClass
         // el servidor de correo puede fallar de forma puntual: lo reintentamos más tarde unas pocas veces
         if ($this->retry($params, $type)) {
             Tools::log()->warning('347-email-retry', [
-                '%name%' => $values['name'],
+                '%name%' => $name,
                 '%email%' => $email,
                 '%minutes%' => (int)(self::RETRY_DELAY / 60),
             ]);
@@ -191,7 +168,7 @@ class Modelo347EmailWorker extends WorkerClass
         }
 
         Tools::log()->warning('347-email-not-sent', [
-            '%name%' => $values['name'],
+            '%name%' => $name,
             '%email%' => $email,
         ]);
         return false;
